@@ -1,0 +1,252 @@
+import Combine
+import SwiftUI
+import UIKit
+
+/// Ties it together: listen → photo → send to the PC → speak the reply. Also answers
+/// Claude Code's permission prompts by voice ("oui" / "non") or with buttons.
+@MainActor
+final class Assistant: ObservableObject {
+    enum Phase: Equatable {
+        case idle, listening, sending, waiting, speaking
+    }
+
+    struct Line: Identifiable, Equatable {
+        let id = UUID()
+        let fromClaude: Bool
+        let text: String
+    }
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var partial = ""
+    @Published private(set) var lines: [Line] = []
+    @Published private(set) var pendingPermission: ServerMessage?
+    @Published private(set) var lastPhoto: UIImage?
+    @Published var banner: String?
+
+    let settings: Settings
+    let channel: ChannelClient
+    let glasses: Glasses
+    private let phoneCamera: PhoneCamera
+    private let listener: SpeechListener
+    private let speaker: Speaker
+    private var toSpeak: [String] = []
+    private var permissionTries = 0
+    private var bag: Set<AnyCancellable> = []
+
+    init(configureError: String?) {
+        settings = Settings()
+        channel = ChannelClient()
+        glasses = Glasses(available: configureError == nil)
+        phoneCamera = PhoneCamera()
+        listener = SpeechListener()
+        speaker = Speaker()
+        if let configureError { banner = "Le kit Meta n'a pas démarré : \(configureError)" }
+
+        // Views observe this object only; forward changes from the parts.
+        for publisher in [settings.objectWillChange.eraseToAnyPublisher(),
+                          channel.objectWillChange.eraseToAnyPublisher(),
+                          glasses.objectWillChange.eraseToAnyPublisher()] {
+            publisher.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        }
+        glasses.$lastError.compactMap { $0 }.sink { [weak self] message in self?.banner = message }.store(in: &bag)
+
+        channel.onMessage = { [weak self] message in self?.handle(message) }
+        listener.onPartial = { [weak self] text in self?.partial = text }
+        AudioSession.configure()
+        connect()
+        applySource()
+    }
+
+    // MARK: Connection
+
+    func connect() {
+        guard let url = settings.url, settings.isComplete else {
+            channel.disconnect()
+            return
+        }
+        channel.connect(url: url, token: settings.token)
+    }
+
+    func becameActive() {
+        AudioSession.configure()
+        channel.nudge()
+    }
+
+    /// Start whichever camera the settings ask for, stop the other.
+    func applySource() {
+        switch settings.source {
+        case .glasses:
+            phoneCamera.stop()
+            if glasses.registration == .registered { glasses.startCamera() }
+        case .phone:
+            glasses.stopCamera()
+            Task {
+                let started = await phoneCamera.start()
+                if !started { banner = "Accès à la caméra du téléphone refusé." }
+            }
+        case .none:
+            glasses.stopCamera()
+            phoneCamera.stop()
+        }
+    }
+
+    // MARK: Talking
+
+    /// The big button: start listening, or send what was heard, or interrupt the voice.
+    func talk() {
+        switch phase {
+        case .speaking:
+            speaker.stop()
+            toSpeak.removeAll()
+            phase = .idle
+            startListening()
+        case .listening:
+            listener.stop(deliver: true)
+        default:
+            startListening()
+        }
+    }
+
+    private func startListening() {
+        Task {
+            guard await SpeechListener.requestPermissions() else {
+                banner = ListenError.notAllowed.localizedDescription
+                return
+            }
+            do {
+                partial = ""
+                try listener.start(locale: settings.language) { [weak self] text in self?.heard(text) }
+                phase = .listening
+            } catch {
+                phase = .idle
+                banner = error.localizedDescription
+            }
+        }
+    }
+
+    private func heard(_ text: String) {
+        partial = ""
+        phase = .idle
+        if let request = pendingPermission {
+            answerPermission(from: text, request)
+        } else if !text.isEmpty {
+            Task { await ask(text) }
+        } else {
+            speakQueued()
+        }
+    }
+
+    private func ask(_ text: String) async {
+        phase = .sending
+        let id = "q\(Int(Date().timeIntervalSince1970 * 1000))"
+        var photo: Data?
+        var device = "glasses"
+        if settings.sendPhoto {
+            switch settings.source {
+            case .glasses: photo = glasses.snapshotJPEG()
+            case .phone:
+                device = "phone"
+                photo = await phoneCamera.capture()
+            case .none: break
+            }
+        }
+        lastPhoto = photo.flatMap { UIImage(data: $0) }
+        lines.append(Line(fromClaude: false, text: photo == nil ? text : "\(text) 📷"))
+        do {
+            try await channel.send(OutgoingAsk(id: id, text: text, image: photo?.base64EncodedString(), device: device))
+            phase = .waiting
+        } catch {
+            phase = .idle
+            say("Je ne suis pas connecté à ton ordinateur.")
+        }
+    }
+
+    private func handle(_ m: ServerMessage) {
+        switch m.type {
+        case "reply":
+            guard let text = m.text else { return }
+            lines.append(Line(fromClaude: true, text: text))
+            say(text)
+        case "permission_request":
+            pendingPermission = m
+            permissionTries = 0
+            let what = m.description ?? m.tool_name ?? "une action"
+            say("Claude demande la permission : \(what). Oui ou non ?", listenAfter: true)
+        case "permission_done":
+            if pendingPermission?.request_id == m.request_id { pendingPermission = nil }
+        case "error":
+            banner = m.message
+            if phase == .sending || phase == .waiting { phase = .idle }
+        default:
+            break
+        }
+        if lines.count > 60 { lines.removeFirst(lines.count - 60) }
+    }
+
+    // MARK: Permission prompts
+
+    func answerPermission(allow: Bool) {
+        guard let id = pendingPermission?.request_id else { return }
+        pendingPermission = nil
+        Task {
+            do {
+                try await channel.send(OutgoingPermission(request_id: id, behavior: allow ? "allow" : "deny"))
+                say(allow ? "D'accord." : "Refusé.")
+            } catch {
+                say("Je n'ai pas pu répondre, réponds sur l'ordinateur.")
+            }
+        }
+    }
+
+    private func answerPermission(from text: String, _ request: ServerMessage) {
+        switch Self.yesOrNo(text) {
+        case .some(let allow):
+            answerPermission(allow: allow)
+        case .none:
+            permissionTries += 1
+            if permissionTries < 2 {
+                say("Je n'ai pas compris. Oui ou non ?", listenAfter: true)
+            } else {
+                say("Je laisse la question ouverte. Réponds dans l'appli ou sur l'ordinateur.")
+            }
+        }
+    }
+
+    static func yesOrNo(_ text: String) -> Bool? {
+        let words = Set(text.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'-")).inverted)
+            .filter { !$0.isEmpty })
+        // Dictation may write "d’accord" with a curly apostrophe: it then splits into "d" + "accord".
+        let no: Set<String> = ["non", "no", "nope", "refuse", "refuser", "annule", "annuler", "stop"]
+        let yes: Set<String> = ["oui", "ouais", "yes", "ok", "okay", "d'accord", "accord", "vas-y", "go", "accepte", "autorise", "certain"]
+        if !words.isDisjoint(with: no) { return false }
+        if !words.isDisjoint(with: yes) { return true }
+        return nil
+    }
+
+    // MARK: Speaking
+
+    private func say(_ text: String, listenAfter: Bool = false) {
+        if listener.isListening {
+            // Do not talk over the user; speak once they are done.
+            toSpeak.append(text)
+            return
+        }
+        phase = .speaking
+        speaker.say(text, language: settings.language) { [weak self] in
+            guard let self else { return }
+            self.phase = .idle
+            if !self.toSpeak.isEmpty {
+                self.speakQueued()
+            } else if listenAfter || (self.settings.continuousListening && self.pendingPermission == nil) {
+                self.startListening()
+            }
+        }
+    }
+
+    private func speakQueued() {
+        guard !toSpeak.isEmpty else { return }
+        let text = toSpeak.removeFirst()
+        say(text, listenAfter: pendingPermission != nil && toSpeak.isEmpty)
+    }
+}

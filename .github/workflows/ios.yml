@@ -1,0 +1,85 @@
+name: iOS app
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          xcodebuild -version
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build (unsigned, for sideloading)
+        run: |
+          SHA="${GITHUB_SHA::7}"
+          if xcodebuild -project GlassesChannel.xcodeproj -scheme GlassesChannel -configuration Release \
+               -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+               CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" GLASSES_GIT_SHA="$SHA" \
+               build > build.log 2>&1; then
+            grep -E "warning:" build.log | grep -v "^ld:" | sort -u | head -40 || true
+            tail -3 build.log
+          else
+            grep -E "error:|fatal error" build.log | sort -u | head -80
+            tail -30 build.log
+            exit 1
+          fi
+
+      - name: Package the IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/GlassesChannel.app
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          # Ad-hoc signature carrying the entitlements, so sideloading tools know which
+          # capabilities to request when they re-sign with the user's Apple ID.
+          if [ -d Payload/GlassesChannel.app/Frameworks ]; then
+            find Payload/GlassesChannel.app/Frameworks -maxdepth 1 -name "*.framework" -exec codesign --force --sign - {} \;
+          fi
+          codesign --force --sign - --entitlements Config/GlassesChannel.entitlements Payload/GlassesChannel.app
+          codesign -d --entitlements - Payload/GlassesChannel.app
+          /usr/libexec/PlistBuddy -c "Print :GlassesGitSHA" Payload/GlassesChannel.app/Info.plist
+          zip -qry GlassesChannel.ipa Payload
+          ls -l GlassesChannel.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassesChannel-ipa
+          path: ios/GlassesChannel.ipa
+
+      - name: Publish to the ios-latest pre-release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Unsigned build of the iPhone app from commit ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER}). Sideload it with Sideloadly using your Apple ID; see the README."
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release edit ios-latest --notes "$NOTES"
+          else
+            gh release create ios-latest --prerelease --target "$GITHUB_SHA" --title "iPhone app (latest build)" --notes "$NOTES"
+          fi
+          gh release upload ios-latest GlassesChannel.ipa --clobber
