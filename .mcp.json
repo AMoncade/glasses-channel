@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "glasses": {
+      "command": "node",
+      "args": ["server/src/main.ts"]
+    }
+  }
+}

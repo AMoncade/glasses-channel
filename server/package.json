@@ -1,0 +1,29 @@
+{
+  "name": "glasses-channel-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude Code channel that lets an iPhone app (and Meta AI glasses) talk to your session over Tailscale",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "pair": "node src/cli.ts pair",
+    "fake-phone": "node scripts/fake-phone.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.0",
+    "typescript": "^5.9.0"
+  }
+}

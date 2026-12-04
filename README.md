@@ -36,6 +36,33 @@ what is done.
 - iPhone (iOS 17.2+) with Tailscale, and Meta AI glasses supported by the Device Access
   Toolkit, with Developer Mode on in the Meta AI app.
 
+## PC setup
+
+```powershell
+cd server
+npm install
+npm run pair      # prints the phone URL and token; limits access to your Tailscale login
+```
+
+1. Tailscale admin console → **DNS** → **HTTPS Certificates** → Enable (once per tailnet).
+   Certificate names (machine and tailnet name) then appear in public Certificate
+   Transparency logs.
+2. Expose the server to your tailnet only (once; it survives reboots):
+   `tailscale serve --bg --https=443 http://127.0.0.1:18790`
+3. Start Claude Code with the channel: `.\start-claude.ps1` and confirm the local-development
+   prompt. Optional, so Claude can open photos without asking:
+   add `"Read(~/.glasses-channel/inbox/**)"` to `permissions.allow` in your Claude Code settings.
+4. Test without the phone, from another terminal:
+   `cd server; npm run fake-phone -- "Can you hear me?" --once`
+
+The channel runs only while that Claude Code session is open. Permission prompts are sent to
+the phone too; whichever answer comes first, phone or terminal, wins.
+
+## Development
+
+`cd server; npm run check` runs the type checker and the tests (a fake Claude Code over
+stdio plus a fake phone over WebSocket).
+
 ## Credits and disclaimer
 
 Inspired by [VisionClaude](https://github.com/mrdulasolutions/visionclaude) (MIT); see
