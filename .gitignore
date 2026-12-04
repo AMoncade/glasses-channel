@@ -1,0 +1,14 @@
+node_modules/
+*.log
+.DS_Store
+
+# Local secrets and state never belong in the repo
+.env
+*.token
+.glasses-channel/
+
+# iOS build output
+ios/build/
+ios/*.xcodeproj/
+*.ipa
+DerivedData/
