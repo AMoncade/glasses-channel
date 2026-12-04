@@ -42,6 +42,13 @@ export type ChannelOptions = {
   /** Non-null when the phone gateway could not start (e.g. port taken by another session). */
   gatewayProblem: () => string | null
   log: (msg: string) => void
+  /**
+   * A permission request older than this when Claude calls `reply` is considered settled.
+   * Claude Code never says when a prompt was answered at the terminal, but Claude cannot
+   * start a later message while a tool of its current one awaits permission; only a reply
+   * sent in the same batch (within a moment) can overlap an open prompt.
+   */
+  settledAfterMs?: number
 }
 
 export function createChannel(opts: ChannelOptions) {
@@ -62,6 +69,18 @@ export function createChannel(opts: ChannelOptions) {
   )
 
   const pending = new Map<string, PermissionRequest & { at: number }>()
+  const settledAfterMs = opts.settledAfterMs ?? 5000
+
+  /** Forget prompts that must have been answered at the terminal, and tell the phones. */
+  function closeSettled() {
+    const now = Date.now()
+    for (const [id, p] of pending) {
+      if (now - p.at < settledAfterMs) continue
+      pending.delete(id)
+      opts.broadcast({ type: 'permission_closed', request_id: id })
+      opts.log(`permission ${id}: settled elsewhere`)
+    }
+  }
 
   mcp.setNotificationHandler(PermissionRequestNotification, async ({ params }) => {
     pending.set(params.request_id, { ...params, at: Date.now() })
@@ -98,6 +117,7 @@ export function createChannel(opts: ChannelOptions) {
     const problem = opts.gatewayProblem()
     if (problem) return { content: [{ type: 'text', text: `not delivered: ${problem}` }], isError: true }
 
+    closeSettled()
     const msg: ServerMessage = { type: 'reply', text, at: new Date().toISOString() }
     if (typeof args.reply_to === 'string' && args.reply_to) msg.reply_to = args.reply_to
     const n = opts.broadcast(msg, { queue: true })

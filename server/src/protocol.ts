@@ -42,5 +42,7 @@ export type ServerMessage =
   | { type: 'reply'; text: string; reply_to?: string; at: string }
   | ({ type: 'permission_request' } & PermissionRequest)
   | { type: 'permission_done'; request_id: string; behavior: 'allow' | 'deny' }
+  /** The prompt was answered somewhere else (the terminal); stop asking. */
+  | { type: 'permission_closed'; request_id: string }
   | { type: 'pong' }
   | { type: 'error'; message: string; id?: string }

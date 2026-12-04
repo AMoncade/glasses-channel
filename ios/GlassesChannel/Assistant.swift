@@ -172,8 +172,15 @@ final class Assistant: ObservableObject {
             permissionTries = 0
             let what = m.description ?? m.tool_name ?? "une action"
             say("Claude demande la permission : \(what). Oui ou non ?", listenAfter: true)
-        case "permission_done":
-            if pendingPermission?.request_id == m.request_id { pendingPermission = nil }
+        case "permission_done", "permission_closed":
+            // Answered here, or at the computer: stop asking.
+            guard pendingPermission?.request_id == m.request_id else { return }
+            pendingPermission = nil
+            toSpeak.removeAll { $0.hasPrefix("Claude demande la permission") || $0.hasPrefix("Je n'ai pas compris") }
+            if phase == .listening {
+                listener.stop(deliver: false)
+                phase = .idle
+            }
         case "error":
             banner = m.message
             if phase == .sending || phase == .waiting { phase = .idle }
