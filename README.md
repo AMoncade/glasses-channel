@@ -58,6 +58,25 @@ npm run pair      # prints the phone URL and token; limits access to your Tailsc
 The channel runs only while that Claude Code session is open. Permission prompts are sent to
 the phone too; whichever answer comes first, phone or terminal, wins.
 
+## iPhone setup
+
+1. Meta AI app: turn on Developer Mode (Settings → App Info → tap the version number five
+   times). From 2026-12-09 Meta also requires a verified account in the
+   [Wearables Developer Center](https://wearables.developer.meta.com/).
+2. Download `GlassesChannel.ipa` from the
+   [`ios-latest` pre-release](https://github.com/AMoncade/glasses-channel/releases/tag/ios-latest)
+   (Settings → Version in the app shows the commit it was built from).
+3. Sideload it with your Apple ID, e.g. AltStore Classic: AltServer on the PC re-signs the app
+   before the free 7-day signature expires, as long as it runs and the phone is on the same
+   Wi-Fi or plugged in. Turn on Developer Mode on the iPhone (Settings → Privacy & Security).
+4. In the app's settings, enter the server URL and token printed by `npm run pair`, then
+   link the glasses (opens Meta AI) and allow the camera.
+
+**Free Apple ID:** it cannot get the Hotspot capability the glasses' Wi-Fi video needs, so
+the video stream is expected to fail. The app then tries Meta's standalone photo capture
+(untested without Wi-Fi), and the phone camera remains available. The Diagnostic section in
+Settings shows which path worked.
+
 ## Development
 
 `cd server; npm run check` runs the type checker and the tests (a fake Claude Code over

@@ -76,7 +76,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Unsigned build of the iPhone app from commit ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER}). Sideload it with Sideloadly using your Apple ID; see the README."
+          NOTES="Unsigned build of the iPhone app from commit ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER}). Sideload it with your Apple ID (AltStore Classic or Sideloadly); see the README."
           if gh release view ios-latest >/dev/null 2>&1; then
             gh release edit ios-latest --notes "$NOTES"
           else
