@@ -51,17 +51,23 @@ Une question, étape par étape :
 | Serveur | Node 24 + TypeScript, SDK MCP 1.32.x | Bun n'est pas installé ; Claude Code refuse les channels qui négocient la révision MCP 2026-07-28, et 1.32.x négocie 2025-11-25 |
 | Appli | SwiftUI, kit Meta 1.1.0, mode développeur Meta | Pas besoin d'enregistrer l'appli chez Meta |
 | Fabrication | Mac GitHub (macOS 26, Xcode 26.6), projet généré par XcodeGen, IPA non signée | Pas de Mac ici ; gratuit pour un dépôt public |
-| Installation | Sideloadly sur le PC, compte Apple gratuit d'abord | Payer seulement si la vidéo l'exige |
+| Installation | Compte Apple gratuit seulement, pas de réinstallation à la main (décision du 2026-12-04) | Pas de 99 $/an ; le renouvellement aux 7 jours doit être automatique (AltServer sur le PC, à vérifier) |
 | Réponses | Courtes, sans mise en forme, dans ta langue | Elles sont lues à voix haute |
 | Code repris | Idées et morceaux de VisionClaude (MIT), crédités ; kit Meta en dépendance, pas copié | Licences respectées |
 
 ## Phases
 
-### Phase 0 — Dépôt (2026-12-04)
+### Phase 0 — Dépôt — faite (`c1cb8ad`, 2026-12-04)
 - Dépôt public, ce plan, licence MIT, crédits, `.gitignore`.
 - Contrôle de secrets (gitleaks) avant chaque commit.
 
-### Phase 1 — Serveur PC
+### Phase 1 — Serveur PC — faite (`d853cd5`, 2026-12-04)
+- 20 tests passent (faux Claude Code + faux téléphone) ; la faille « Host: localhost » de
+  VisionClaude, réintroduite exprès, fait échouer le test qui la vise.
+- Tailscale : certificats HTTPS activés, `tailscale serve` en place ; depuis le PC, l'adresse
+  `https://<pc>.<réseau>.ts.net` refuse sans jeton (401) et accepte avec jeton + ton compte.
+- Reste : l'essai Safari depuis l'iPhone en LTE, et un vrai Claude Code qui répond au faux
+  téléphone.
 - Serveur MCP « channel » : reçoit les questions de l'appli, les pousse dans Claude Code,
   renvoie les réponses. Relais des demandes de permission prêt côté serveur.
 - WebSocket sur 127.0.0.1, jeton, identité Tailscale, nettoyage des vieilles photos.
@@ -109,8 +115,13 @@ Une question, étape par étape :
 
 ## Inconnues
 
-- Le compte Apple gratuit accepte-t-il la permission « Hotspot » dont la vidéo des lunettes
-  a besoin ? Réponse au premier essai.
+- **Caméra des lunettes avec un compte Apple gratuit : probablement non.** Le tableau des
+  capacités d'Apple ne donne ni « Hotspot » ni « Access WiFi Information » aux comptes
+  gratuits, et le kit Meta en a besoin pour la vidéo (Wi-Fi des lunettes). Non testé : la
+  phase 3 le dira. Sans elle : micro et haut-parleurs des lunettes (Bluetooth) quand même,
+  et photo prise avec le téléphone.
+- Renouvellement automatique aux 7 jours (AltServer pour Windows, même Wi-Fi que le PC) :
+  à vérifier ; SideStore est écarté (son VPN entre en conflit avec Tailscale).
 - L'appli continue-t-elle avec l'iPhone verrouillé dans la poche ? La doc de Meta ne le dit
   pas.
 - Le portail Meta est-il ouvert au Canada ? Probable (lunettes et Meta AI vendues ici).

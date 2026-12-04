@@ -6,7 +6,7 @@ enum AudioSession {
     static func configure() {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
+            try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
             try session.setActive(true)
         } catch {
             NSLog("[GlassesChannel] audio session: \(error.localizedDescription)")

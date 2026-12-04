@@ -2,7 +2,8 @@ import AVFoundation
 import UIKit
 
 /// The iPhone's own back camera, for testing without the glasses.
-final class PhoneCamera: NSObject, AVCapturePhotoCaptureDelegate {
+/// All mutable state is touched only on `queue`, hence the unchecked Sendable.
+final class PhoneCamera: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
     private let queue = DispatchQueue(label: "phone-camera")
