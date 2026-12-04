@@ -67,6 +67,17 @@ final class Assistant: ObservableObject {
         channel.connect(url: url, token: settings.token)
     }
 
+    func pair(with url: URL) {
+        guard let result = Pairing.parse(url) else {
+            banner = "Ce code QR de jumelage n'est pas valide. Relance `npm run pair` sur le PC."
+            return
+        }
+        settings.serverURL = result.serverURL
+        settings.token = result.token
+        connect()
+        banner = "Jumelé avec l'ordinateur."
+    }
+
     func becameActive() {
         AudioSession.configure()
         channel.nudge()
@@ -219,7 +230,7 @@ final class Assistant: ObservableObject {
         }
     }
 
-    static func yesOrNo(_ text: String) -> Bool? {
+    nonisolated static func yesOrNo(_ text: String) -> Bool? {
         let words = Set(text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'-")).inverted)
             .filter { !$0.isEmpty })

@@ -207,7 +207,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Ordinateur")
                 } footer: {
-                    Text("Sur le PC : `npm run pair` dans le dossier server affiche l'adresse et le jeton. Tailscale doit être connecté sur ce téléphone.")
+                    Text("Sur le PC : `npm run pair` dans le dossier server affiche un code QR. Scanne-le avec l'appareil photo de l'iPhone : l'appli remplit ces deux champs. Tailscale doit être connecté sur ce téléphone.")
                 }
 
                 Section("Lunettes") {

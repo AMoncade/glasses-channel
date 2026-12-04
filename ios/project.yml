@@ -22,6 +22,9 @@ targets:
         product: MWDATCore
       - package: MWDAT
         product: MWDATCamera
+    scheme:
+      testTargets:
+        - GlassesChannelTests
     settings:
       base:
         PRODUCT_NAME: GlassesChannel
@@ -39,3 +42,18 @@ targets:
         CLIENT_TOKEN: "0"
         # Overridden by CI with the commit the build came from (shown in Settings).
         GLASSES_GIT_SHA: dev
+
+  GlassesChannelTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: GlassesChannelTests
+      # Shared with server/test/protocol.test.ts: both sides check the same examples.
+      - path: ../protocol/examples.json
+        buildPhase: resources
+    dependencies:
+      - target: GlassesChannel
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"

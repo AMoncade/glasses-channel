@@ -19,8 +19,15 @@ struct GlassesChannelApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(assistant: assistant)
-                // Meta AI calls back here after registration and permission prompts.
-                .onOpenURL { url in assistant.glasses.handle(url: url) }
+                .onOpenURL { url in
+                    if Pairing.isPairingLink(url) {
+                        // The QR code printed by `npm run pair` on the PC.
+                        assistant.pair(with: url)
+                    } else {
+                        // Meta AI calls back here after registration and permission prompts.
+                        assistant.glasses.handle(url: url)
+                    }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { assistant.becameActive() }

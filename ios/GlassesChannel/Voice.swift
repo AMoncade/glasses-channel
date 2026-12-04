@@ -146,7 +146,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Claude is told to answer in plain sentences; strip any markdown that slips through.
-    static func spoken(_ text: String) -> String {
+    nonisolated static func spoken(_ text: String) -> String {
         var t = text
         t = t.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         t = t.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression)

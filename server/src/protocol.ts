@@ -36,6 +36,18 @@ export type PermissionRequest = {
   input_preview: string
 }
 
+/** Every `type` the server sends; protocol.test.ts checks this against ServerMessage and the examples. */
+export const SERVER_MESSAGE_TYPES = [
+  'hello',
+  'ack',
+  'reply',
+  'permission_request',
+  'permission_done',
+  'permission_closed',
+  'pong',
+  'error',
+] as const
+
 export type ServerMessage =
   | { type: 'hello'; server: 'glasses-channel'; version: string }
   | { type: 'ack'; id: string }

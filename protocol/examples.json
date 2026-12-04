@@ -1,0 +1,21 @@
+{
+  "_comment": "One example of every message on the phone <-> PC WebSocket. Checked by server/test/protocol.test.ts against server/src/protocol.ts and by ios/GlassesChannelTests/ProtocolTests.swift against the app's Codable types. Change both sides together.",
+  "phoneToServer": [
+    { "type": "ask", "id": "q1733330000000", "text": "C'est quoi ça?", "image": "/9j/4AAQSkZJRgABAQ==", "device": "glasses" },
+    { "type": "ask", "id": "q1733330000001", "text": "Quelle heure est-il?", "device": "phone" },
+    { "type": "permission", "request_id": "abcde", "behavior": "allow" },
+    { "type": "permission", "request_id": "fghij", "behavior": "deny" },
+    { "type": "ping" }
+  ],
+  "serverToPhone": [
+    { "type": "hello", "server": "glasses-channel", "version": "0.1.0" },
+    { "type": "ack", "id": "q1733330000000" },
+    { "type": "reply", "text": "C'est une tasse.", "reply_to": "q1733330000000", "at": "2026-12-04T16:00:00.000Z" },
+    { "type": "reply", "text": "Je regarde ça.", "at": "2026-12-04T16:00:01.000Z" },
+    { "type": "permission_request", "request_id": "abcde", "tool_name": "Read", "description": "Read a file", "input_preview": "{\"file_path\":\"C:\\\\x.jpg\"}" },
+    { "type": "permission_done", "request_id": "abcde", "behavior": "allow" },
+    { "type": "permission_closed", "request_id": "fghij" },
+    { "type": "pong" },
+    { "type": "error", "message": "image must be a JPEG", "id": "q1733330000000" }
+  ]
+}

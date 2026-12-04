@@ -1,11 +1,13 @@
-// node src/cli.ts pair   → print what to type in the phone app (and remember your Tailscale login)
+// node src/cli.ts pair   → show what the phone app needs (QR code + text) and remember your Tailscale login
 import { loadConfig, loadOrCreateToken, saveConfigPatch } from './config.ts'
+import { pairingQr } from './pairing.ts'
 import { httpsEnabled, ownerLogin, phoneUrl, readStatus, tailscaleExe } from './tailscale.ts'
 
-function pair(): number {
+async function pair(): Promise<number> {
   const cfg = loadConfig()
   const token = loadOrCreateToken(cfg)
   const status = readStatus()
+  const url = status ? phoneUrl(status) : null
   const out: string[] = []
 
   if (!status) {
@@ -27,19 +29,22 @@ function pair(): number {
     )
   }
 
+  if (url) {
+    out.push('', 'Scan this with the iPhone camera: it opens Glasses Channel and fills in both fields.', '')
+    out.push(await pairingQr(url, token))
+  }
   out.push(
-    '',
-    'In the phone app settings:',
-    `  Server URL: ${(status && phoneUrl(status)) ?? 'wss://<this-pc>.<your-tailnet>.ts.net/ws'}`,
+    'Or type them in the app settings:',
+    `  Server URL: ${url ?? 'wss://<this-pc>.<your-tailnet>.ts.net/ws'}`,
     `  Token:      ${token}`,
     '',
-    'Keep the token private: with it and access to your tailnet, someone can talk to your Claude Code session.',
+    'Keep the token and this QR code private: with them and access to your tailnet, someone can talk to your Claude Code session.',
   )
   process.stdout.write(out.join('\n') + '\n')
   return 0
 }
 
 const cmd = process.argv[2]
-if (cmd === 'pair') process.exit(pair())
+if (cmd === 'pair') process.exit(await pair())
 process.stderr.write('usage: node src/cli.ts pair\n')
 process.exit(2)

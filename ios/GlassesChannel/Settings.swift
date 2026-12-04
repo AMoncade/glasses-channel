@@ -35,12 +35,14 @@ final class Settings: ObservableObject {
         source = PhotoSource(rawValue: defaults.string(forKey: "source") ?? "") ?? .glasses
     }
 
-    /// A wss:// (or ws:// for local tests) URL ending in /ws, or nil.
-    var url: URL? {
-        let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let u = URL(string: trimmed), let scheme = u.scheme, ["wss", "ws"].contains(scheme), u.host != nil else {
-            return nil
-        }
+    var url: URL? { Self.parseServerURL(serverURL) }
+
+    /// A wss:// (or ws:// for local tests) URL with a host, or nil.
+    nonisolated static func parseServerURL(_ text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = URL(string: trimmed), let scheme = u.scheme?.lowercased(), ["wss", "ws"].contains(scheme),
+              let host = u.host, !host.isEmpty
+        else { return nil }
         return u
     }
 
