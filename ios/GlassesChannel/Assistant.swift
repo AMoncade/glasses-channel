@@ -143,7 +143,7 @@ final class Assistant: ObservableObject {
         var device = "glasses"
         if settings.sendPhoto {
             switch settings.source {
-            case .glasses: photo = glasses.snapshotJPEG()
+            case .glasses: photo = await glasses.photoForQuestion()
             case .phone:
                 device = "phone"
                 photo = await phoneCamera.capture()

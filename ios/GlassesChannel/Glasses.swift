@@ -14,6 +14,10 @@ final class Glasses: ObservableObject {
     @Published private(set) var streamState = "arrêtée"
     @Published private(set) var isStreaming = false
     @Published private(set) var preview: UIImage?
+    /// Set when the video stream fails for lack of the glasses' Wi-Fi (e.g. a free Apple ID
+    /// cannot get the Hotspot capability). Photos then go through the standalone Photo path.
+    @Published private(set) var wifiVideoUnavailable = false
+    @Published private(set) var stillState = "arrêtée"
     @Published var lastError: String?
 
     /// False when Wearables.configure() failed; nothing else here is usable then.
@@ -25,6 +29,8 @@ final class Glasses: ObservableObject {
     private var latestFrame: VideoFrame?
     private var latestFrameAt = Date.distantPast
     private var lastPreviewAt = Date.distantPast
+    private var photoState: PhotoState = .stopped
+    private var photoWaiter: CheckedContinuation<Data?, Never>?
     private var watchers: [Task<Void, Never>] = []
 
     init(available: Bool) {
@@ -53,7 +59,6 @@ final class Glasses: ObservableObject {
         case .registering: return "Enregistrement…"
         case .available: return "Pas encore reliée"
         case .unavailable: return "Meta AI introuvable"
-        @unknown default: return "État inconnu"
         }
     }
 
@@ -144,6 +149,22 @@ final class Glasses: ObservableObject {
         cleanup()
     }
 
+    /// Where the last question's glasses photo came from, for the diagnostics screen.
+    @Published private(set) var lastPhotoRoute = "—"
+
+    /// A photo of what the user sees: a fresh video frame when the stream runs, otherwise a
+    /// still from the standalone Photo capability (which may work without the glasses' Wi-Fi;
+    /// Meta's docs do not say, so phase 3 finds out).
+    func photoForQuestion() async -> Data? {
+        if let jpeg = snapshotJPEG() {
+            lastPhotoRoute = "vidéo des lunettes"
+            return jpeg
+        }
+        let still = await captureStill()
+        lastPhotoRoute = still == nil ? "aucune (vidéo et photo seule ont échoué)" : "photo seule des lunettes"
+        return still
+    }
+
     /// The most recent frame as a JPEG, if it is fresh enough to describe what the user sees now.
     func snapshotJPEG(maxAge: TimeInterval = 3) -> Data? {
         guard let frame = latestFrame, Date().timeIntervalSince(latestFrameAt) <= maxAge,
@@ -181,12 +202,80 @@ final class Glasses: ObservableObject {
                 Task { @MainActor in self?.received(frame) }
             }.store(in: tokens)
             stream.errorPublisher.listen { [weak self] error in
-                Task { @MainActor in self?.lastError = error.description }
+                Task { @MainActor in self?.streamFailed(error) }
             }.store(in: tokens)
+
+            let photo = cam.photo
+            photo.statePublisher.listen { [weak self] state in
+                Task { @MainActor in self?.photoChanged(state) }
+            }.store(in: tokens)
+            photo.photoDataPublisher.listen { [weak self] capture in
+                Task { @MainActor in self?.finishStill(PhoneCamera.shrink(capture.imageData)) }
+            }.store(in: tokens)
+            photo.errorPublisher.listen { [weak self] error in
+                Task { @MainActor in
+                    self?.lastError = "Photo des lunettes : \(error.description)"
+                    self?.finishStill(nil)
+                }
+            }.store(in: tokens)
+
             stream.start()
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    private func streamFailed(_ error: StreamError) {
+        if case .deviceNotConnected = error {
+            // No Wi-Fi link to the glasses: free the camera for standalone photos.
+            wifiVideoUnavailable = true
+            camera?.stream.stop()
+            lastError = "Vidéo des lunettes indisponible (leur Wi-Fi). Les photos passeront par la photo seule, si elle marche."
+        } else {
+            lastError = error.description
+        }
+    }
+
+    private func photoChanged(_ state: PhotoState) {
+        photoState = state
+        switch state {
+        case .stopped: stillState = "arrêtée"
+        case .starting: stillState = "démarrage…"
+        case .started: stillState = "prête"
+        case .stopping: stillState = "arrêt…"
+        @unknown default: stillState = "inconnue"
+        }
+    }
+
+    private func captureStill(timeout: TimeInterval = 20) async -> Data? {
+        guard let cam = camera else { return nil }
+        let photo = cam.photo
+        if photoState != .started {
+            // Video and stills compete for the camera.
+            cam.stream.stop()
+            photo.start()
+            for _ in 0..<40 where photoState != .started {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            guard photoState == .started else {
+                lastError = "La photo seule des lunettes n'a pas démarré (état : \(stillState))."
+                return nil
+            }
+        }
+        finishStill(nil) // never leave an older waiter hanging
+        return await withCheckedContinuation { continuation in
+            photoWaiter = continuation
+            photo.capturePhoto(resolution: .medium, quality: .medium)
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
+                Task { @MainActor in self?.finishStill(nil) }
+            }
+        }
+    }
+
+    private func finishStill(_ data: Data?) {
+        let waiter = photoWaiter
+        photoWaiter = nil
+        waiter?.resume(returning: data)
     }
 
     private func streamChanged(_ state: StreamState) {
@@ -212,6 +301,9 @@ final class Glasses: ObservableObject {
     }
 
     private func cleanup() {
+        finishStill(nil)
+        photoState = .stopped
+        stillState = "arrêtée"
         tokens.clear()
         tokens = ListenerTokenBag()
         camera = nil

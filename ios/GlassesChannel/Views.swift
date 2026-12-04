@@ -241,6 +241,23 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    LabeledContent("Session", value: glasses.sessionState)
+                    LabeledContent("Vidéo", value: glasses.streamState)
+                    LabeledContent("Wi-Fi des lunettes", value: glasses.wifiVideoUnavailable ? "indisponible" : "pas de problème vu")
+                    LabeledContent("Photo seule", value: glasses.stillState)
+                    LabeledContent("Dernière photo", value: glasses.lastPhotoRoute)
+                    LabeledContent("Caméra autorisée", value: glasses.cameraGranted ? "oui" : "non")
+                    LabeledContent("Lunettes vues", value: "\(glasses.deviceCount)")
+                    if let error = glasses.lastError {
+                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Diagnostic")
+                } footer: {
+                    Text("Fais une capture d'écran de cette section pendant les essais.")
+                }
+
+                Section {
                     LabeledContent("Version", value: Settings.buildDescription)
                     Link("Code source", destination: URL(string: "https://github.com/AMoncade/glasses-channel")!)
                 }
