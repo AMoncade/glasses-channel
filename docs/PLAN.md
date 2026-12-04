@@ -66,23 +66,30 @@ Une question, étape par étape :
   VisionClaude, réintroduite exprès, fait échouer le test qui la vise.
 - Tailscale : certificats HTTPS activés, `tailscale serve` en place ; depuis le PC, l'adresse
   `https://<pc>.<réseau>.ts.net` refuse sans jeton (401) et accepte avec jeton + ton compte.
-- Reste : l'essai Safari depuis l'iPhone en LTE, et un vrai Claude Code qui répond au faux
-  téléphone.
-- Serveur MCP « channel » : reçoit les questions de l'appli, les pousse dans Claude Code,
-  renvoie les réponses. Relais des demandes de permission prêt côté serveur.
-- WebSocket sur 127.0.0.1, jeton, identité Tailscale, nettoyage des vieilles photos.
-- Un « faux téléphone » (script) pour tester sans iPhone.
-- **Fini quand :** les tests automatiques passent (faux Claude + faux téléphone), puis un
-  vrai Claude Code lancé par toi répond au faux téléphone.
+- Essais réels (2026-12-04) : Safari sur l'iPhone ouvre `/health` par Tailscale ; un vrai
+  Claude Code a répondu au faux téléphone, texte puis photo (« Tasse quarante-sept »).
+- Corrigé ensuite (`1068621`) : une permission réglée au terminal restait « en attente » et
+  aurait été reposée au téléphone ; une réponse de Claude la ferme maintenant.
+- Pas encore vérifié avec le vrai Claude Code : répondre « oui » depuis le téléphone (la
+  permission a été accordée au terminal ; testé seulement avec un faux Claude Code).
+- Règle `Read(~/.glasses-channel/inbox/**)` ajoutée aux réglages Claude Code globaux : les
+  photos s'ouvrent sans demander (vérifié avec une 2e photo).
 
-### Phase 2 — Appli iPhone v0
-- Caméra des lunettes (kit Meta) et caméra du téléphone en secours.
-- Reconnaissance vocale, voix d'Apple, réglages (adresse + jeton dans le trousseau).
-- Fabrication automatique sur GitHub : chaque commit produit une IPA téléchargeable.
-- **Fini quand :** la fabrication GitHub réussit et l'IPA est téléchargeable.
+### Phase 2 — Appli iPhone v0 — faite (`7d89637` → `1141bd7`, 2026-12-04)
+- Caméra des lunettes (kit Meta), photo seule des lunettes en secours, caméra du téléphone.
+- Reconnaissance vocale, voix d'Apple, permissions par « oui » / « non », section Diagnostic.
+- Jumelage par code QR : `npm run pair` affiche un code ; l'appareil photo de l'iPhone ouvre
+  l'appli, qui remplit l'adresse et le jeton.
+- `protocol/examples.json` : un exemple de chaque message ; les tests du serveur ET de l'appli
+  le vérifient.
+- Fabrication GitHub : tests de l'appli sur iPhone simulé, puis IPA dans `ios-latest`.
+- Jamais lancée sur un vrai iPhone : compile ≠ marche.
 
-### Phase 3 — Premier essai réel (avec toi)
-- Installation par Sideloadly, mode développeur de l'iPhone, connexion aux lunettes.
+### Phase 3 — Premier essai réel (avec toi) — attend un câble USB
+- PC : iTunes, iCloud (apple.com) et AltServer ; installateurs vérifiés dans
+  `Téléchargements\altstore-setup`. AltStore s'installe sur l'iPhone par câble la 1re fois.
+- PC portable : laisser branché. Couvercle fermé = rien sur secteur, veille sur batterie ;
+  jamais de veille par inactivité (vérifié dans le profil d'alimentation).
 - On mesure : compte Apple gratuit suffisant ? marche avec l'iPhone verrouillé ? délai de
   réponse ?
 - **Fini quand :** une question posée dans les lunettes reçoit une réponse à voix haute.
@@ -90,8 +97,8 @@ Une question, étape par étape :
 ### Phase 4 — Mains libres
 - Permissions par la voix (relais déjà prévu par Claude Code).
 - Déclencher sans toucher le téléphone : toucher ou bouton des lunettes (« Inputs » du kit
-  Meta) ou « Hey Meta » (« Voice Invocations »), à vérifier.
-- Jumelage par code QR (adresse + jeton) au lieu de les taper.
+  Meta) ou « Hey Meta, start … » (« Voice Invocations »). Les deux sont expérimentaux et
+  demandent d'activer l'appli dans le Wearables Developer Center.
 
 ### Phase 5 — Optionnelle
 - Repli direct sur l'API Claude quand le PC est éteint (clé API payée à l'usage).
