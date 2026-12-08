@@ -156,6 +156,13 @@ final class Glasses: ObservableObject {
     /// still from the standalone Photo capability (which may work without the glasses' Wi-Fi;
     /// Meta's docs do not say, so phase 3 finds out).
     func photoForQuestion() async -> Data? {
+        if camera == nil, registration == .registered {
+            // Not started yet (or stopped): start it now rather than send no photo.
+            startCamera()
+            for _ in 0..<40 where camera == nil {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+        }
         if let jpeg = snapshotJPEG() {
             lastPhotoRoute = "vidéo des lunettes"
             return jpeg

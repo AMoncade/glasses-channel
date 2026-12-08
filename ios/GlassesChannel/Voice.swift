@@ -1,16 +1,56 @@
 import AVFoundation
 import Speech
 
+/// Record and play at once, through the glasses when they are connected over Bluetooth.
+///
+/// The glasses' microphone is a Bluetooth hands-free (HFP) link: while this session is active
+/// the glasses behave as if a phone call were on, and "Hey Meta" asks to hang up first. So the
+/// session is only active while listening or speaking, and released soon after.
+@MainActor
 enum AudioSession {
-    /// Record and play at once, through the glasses when they are connected over Bluetooth.
     static func configure() {
-        let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
-            try session.setActive(true)
+            try AVAudioSession.sharedInstance().setCategory(
+                .playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
         } catch {
-            NSLog("[GlassesChannel] audio session: \(error.localizedDescription)")
+            NSLog("[GlassesChannel] audio category: \(error.localizedDescription)")
         }
+    }
+
+    /// Turn the session on and, when the glasses' microphone is there, wait (up to ~1 s) until
+    /// it is the input, so speech recognition taps the right microphone.
+    static func activate() async {
+        guard turnOn() else { return }
+        let session = AVAudioSession.sharedInstance()
+        guard let headset = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else { return }
+        try? session.setPreferredInput(headset)
+        for _ in 0..<10 where !usesHeadset(session) {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    /// Turn the session on without waiting for the route (enough to speak).
+    @discardableResult
+    static func turnOn() -> Bool {
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            return true
+        } catch {
+            NSLog("[GlassesChannel] audio on: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    static func release() {
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            NSLog("[GlassesChannel] audio off: \(error.localizedDescription)")
+        }
+    }
+
+    private static func usesHeadset(_ session: AVAudioSession) -> Bool {
+        session.currentRoute.inputs.contains { $0.portType == .bluetoothHFP }
     }
 }
 

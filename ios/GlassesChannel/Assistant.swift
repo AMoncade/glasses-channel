@@ -16,7 +16,9 @@ final class Assistant: ObservableObject {
         let text: String
     }
 
-    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var phase: Phase = .idle {
+        didSet { if phase != oldValue { audioFollowsPhase() } }
+    }
     @Published private(set) var partial = ""
     @Published private(set) var lines: [Line] = []
     @Published private(set) var pendingPermission: ServerMessage?
@@ -31,6 +33,7 @@ final class Assistant: ObservableObject {
     private let speaker: Speaker
     private var toSpeak: [String] = []
     private var permissionTries = 0
+    private var audioRelease: Task<Void, Never>?
     private var bag: Set<AnyCancellable> = []
 
     init(configureError: String?) {
@@ -49,6 +52,13 @@ final class Assistant: ObservableObject {
             publisher.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
         }
         glasses.$lastError.compactMap { $0 }.sink { [weak self] message in self?.banner = message }.store(in: &bag)
+        // Start the glasses camera as soon as Meta AI has linked them and allowed the camera.
+        glasses.$registration.combineLatest(glasses.$cameraGranted)
+            .sink { [weak self] registration, granted in
+                guard let self, registration == .registered, granted, self.settings.source == .glasses else { return }
+                self.glasses.startCamera()
+            }
+            .store(in: &bag)
 
         channel.onMessage = { [weak self] message in self?.handle(message) }
         listener.onPartial = { [weak self] text in self?.partial = text }
@@ -79,7 +89,6 @@ final class Assistant: ObservableObject {
     }
 
     func becameActive() {
-        AudioSession.configure()
         channel.nudge()
     }
 
@@ -124,6 +133,8 @@ final class Assistant: ObservableObject {
                 banner = ListenError.notAllowed.localizedDescription
                 return
             }
+            audioRelease?.cancel()
+            await AudioSession.activate()
             do {
                 partial = ""
                 try listener.start(locale: settings.language) { [weak self] text in self?.heard(text) }
@@ -251,6 +262,7 @@ final class Assistant: ObservableObject {
             return
         }
         phase = .speaking
+        AudioSession.turnOn()
         speaker.say(text, language: settings.language) { [weak self] in
             guard let self else { return }
             self.phase = .idle
@@ -266,5 +278,23 @@ final class Assistant: ObservableObject {
         guard !toSpeak.isEmpty else { return }
         let text = toSpeak.removeFirst()
         say(text, listenAfter: pendingPermission != nil && toSpeak.isEmpty)
+    }
+
+    // MARK: Audio
+
+    /// Keep the glasses out of hands-free "call" mode unless we are listening or speaking.
+    /// The short delay avoids dropping the link between a reply and the next listen.
+    private func audioFollowsPhase() {
+        audioRelease?.cancel()
+        switch phase {
+        case .listening, .speaking:
+            audioRelease = nil
+        case .idle, .sending, .waiting:
+            audioRelease = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self, !Task.isCancelled, !self.listener.isListening, !self.speaker.isSpeaking else { return }
+                AudioSession.release()
+            }
+        }
     }
 }
