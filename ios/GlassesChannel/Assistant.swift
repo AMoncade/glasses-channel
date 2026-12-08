@@ -1,4 +1,5 @@
 import Combine
+import MWDATCore
 import SwiftUI
 import UIKit
 
@@ -35,6 +36,20 @@ final class Assistant: ObservableObject {
     private var permissionTries = 0
     private var audioRelease: Task<Void, Never>?
     private var speechTurn = 0
+    /// Questions asked through Siri, waiting for their reply (Siri says it, not the app).
+    private var siriWaiters: [String: CheckedContinuation<String?, Never>] = [:]
+    private var photoWaiter: CheckedContinuation<Data?, Never>?
+
+    /// One instance for the app window and the Siri intent.
+    static let shared: Assistant = {
+        var configureError: String?
+        do {
+            try Wearables.configure()
+        } catch {
+            configureError = error.localizedDescription
+        }
+        return Assistant(configureError: configureError)
+    }()
     private var bag: Set<AnyCancellable> = []
 
     init(configureError: String?) {
@@ -188,7 +203,11 @@ final class Assistant: ObservableObject {
         case "reply":
             guard let text = m.text else { return }
             lines.append(Line(fromClaude: true, text: text))
-            say(text)
+            if let to = m.reply_to, siriWaiters[to] != nil {
+                finishSiri(to, text)
+            } else {
+                say(text)
+            }
         case "permission_request":
             pendingPermission = m
             permissionTries = 0
@@ -292,6 +311,70 @@ final class Assistant: ObservableObject {
         guard !toSpeak.isEmpty else { return }
         let text = toSpeak.removeFirst()
         say(text, listenAfter: pendingPermission != nil && toSpeak.isEmpty)
+    }
+
+    // MARK: Siri
+
+    /// A question asked through Siri ("Dis Siri, …", phone in the pocket): same path as the
+    /// button, but the reply goes back to Siri, which says it, instead of the app's voice.
+    func askFromSiri(_ question: String) async -> String {
+        let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "Je n'ai pas entendu de question." }
+        guard settings.isComplete else { return "L'appli n'est pas encore jumelée avec ton ordinateur." }
+        guard await connectedSoon() else {
+            return "Je n'arrive pas à joindre ton ordinateur. Vérifie que Claude Code est ouvert avec le channel."
+        }
+        // "s" tells Claude (see server instructions) to answer in one go, without an interim reply.
+        let id = "s\(Int(Date().timeIntervalSince1970 * 1000))"
+        var photo: Data?
+        if settings.sendPhoto, settings.source == .glasses,
+           glasses.registration == .registered, glasses.cameraGranted {
+            photo = await glassesPhoto(within: 6)
+        }
+        lastPhoto = photo.flatMap { UIImage(data: $0) }
+        lines.append(Line(fromClaude: false, text: photo == nil ? text : "\(text) 📷"))
+        do {
+            try await channel.send(OutgoingAsk(id: id, text: text, image: photo?.base64EncodedString(), device: "glasses"))
+        } catch {
+            return "Je n'ai pas pu envoyer ta question à l'ordinateur."
+        }
+        let reply = await withCheckedContinuation { continuation in
+            siriWaiters[id] = continuation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 22) { [weak self] in
+                Task { @MainActor in self?.finishSiri(id, nil) }
+            }
+        }
+        return reply ?? "Claude travaille encore. Sa réponse sera dans l'appli."
+    }
+
+    private func finishSiri(_ id: String, _ text: String?) {
+        siriWaiters.removeValue(forKey: id)?.resume(returning: text)
+    }
+
+    private func connectedSoon() async -> Bool {
+        if channel.status != .connected { channel.nudge() }
+        for _ in 0..<50 where channel.status != .connected {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return channel.status == .connected
+    }
+
+    /// The glasses photo, or nil if it takes longer than Siri can wait.
+    private func glassesPhoto(within seconds: TimeInterval) async -> Data? {
+        finishPhoto(nil)
+        return await withCheckedContinuation { continuation in
+            photoWaiter = continuation
+            Task { finishPhoto(await glasses.photoForQuestion()) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+                Task { @MainActor in self?.finishPhoto(nil) }
+            }
+        }
+    }
+
+    private func finishPhoto(_ data: Data?) {
+        let waiter = photoWaiter
+        photoWaiter = nil
+        waiter?.resume(returning: data)
     }
 
     // MARK: Audio

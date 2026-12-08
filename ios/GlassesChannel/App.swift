@@ -1,20 +1,10 @@
-import MWDATCore
 import SwiftUI
 
 @main
 struct GlassesChannelApp: App {
-    @StateObject private var assistant: Assistant
+    // Shared with the Siri intent, which may run while no window is open.
+    @StateObject private var assistant = Assistant.shared
     @Environment(\.scenePhase) private var scenePhase
-
-    init() {
-        var configureError: String?
-        do {
-            try Wearables.configure()
-        } catch {
-            configureError = error.localizedDescription
-        }
-        _assistant = StateObject(wrappedValue: Assistant(configureError: configureError))
-    }
 
     var body: some Scene {
         WindowGroup {
