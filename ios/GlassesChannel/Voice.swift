@@ -1,43 +1,46 @@
 import AVFoundation
 import Speech
 
-/// Record and play at once, through the glasses when they are connected over Bluetooth.
+/// Audio through the glasses when they are connected over Bluetooth.
 ///
-/// The glasses' microphone is a Bluetooth hands-free (HFP) link: while this session is active
-/// the glasses behave as if a phone call were on, and "Hey Meta" asks to hang up first. So the
-/// session is only active while listening or speaking, and released soon after.
+/// Their microphone is a Bluetooth hands-free (HFP) link, i.e. phone-call audio: while it is
+/// open the glasses act as if a call were on ("Hey Meta" asks to hang up) and sound is
+/// call-quality. So it is opened only to listen; replies play as media (A2DP, full quality);
+/// and the session is released soon after (see Assistant).
 @MainActor
 enum AudioSession {
-    static func configure() {
-        do {
-            try AVAudioSession.sharedInstance().setCategory(
-                .playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
-        } catch {
-            NSLog("[GlassesChannel] audio category: \(error.localizedDescription)")
-        }
-    }
+    enum Use { case listen, speak }
 
-    /// Turn the session on and, when the glasses' microphone is there, wait (up to ~1 s) until
-    /// it is the input, so speech recognition taps the right microphone.
-    static func activate() async {
-        guard turnOn() else { return }
+    /// Set the session up for `use` and wait (up to ~1 s) for the route to follow.
+    static func prepare(_ use: Use) async {
         let session = AVAudioSession.sharedInstance()
-        guard let headset = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else { return }
-        try? session.setPreferredInput(headset)
-        for _ in 0..<10 where !usesHeadset(session) {
-            try? await Task.sleep(nanoseconds: 100_000_000)
+        do {
+            switch use {
+            case .listen:
+                try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
+            case .speak:
+                try session.setCategory(.playback, mode: .spokenAudio, options: [])
+            }
+            try session.setActive(true)
+        } catch {
+            NSLog("[GlassesChannel] audio \(use): \(error.localizedDescription)")
+            return
+        }
+        switch use {
+        case .listen:
+            // Speech recognition must tap the glasses' microphone, not the phone's.
+            guard let headset = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else { return }
+            try? session.setPreferredInput(headset)
+            await waitUntil { session.currentRoute.inputs.contains { $0.portType == .bluetoothHFP } }
+        case .speak:
+            // Do not start talking into a call link that is closing.
+            await waitUntil { !session.currentRoute.outputs.contains { $0.portType == .bluetoothHFP } }
         }
     }
 
-    /// Turn the session on without waiting for the route (enough to speak).
-    @discardableResult
-    static func turnOn() -> Bool {
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-            return true
-        } catch {
-            NSLog("[GlassesChannel] audio on: \(error.localizedDescription)")
-            return false
+    private static func waitUntil(_ done: () -> Bool) async {
+        for _ in 0..<10 where !done() {
+            try? await Task.sleep(nanoseconds: 100_000_000)
         }
     }
 
@@ -47,10 +50,6 @@ enum AudioSession {
         } catch {
             NSLog("[GlassesChannel] audio off: \(error.localizedDescription)")
         }
-    }
-
-    private static func usesHeadset(_ session: AVAudioSession) -> Bool {
-        session.currentRoute.inputs.contains { $0.portType == .bluetoothHFP }
     }
 }
 
@@ -164,11 +163,36 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
     }
 
-    func say(_ text: String, language: String, then whenDone: (() -> Void)? = nil) {
+    /// `voiceID` empty means the best voice installed for `language`.
+    func say(_ text: String, language: String, voiceID: String = "", then whenDone: (() -> Void)? = nil) {
         let utterance = AVSpeechUtterance(string: Self.spoken(text))
-        utterance.voice = AVSpeechSynthesisVoice(language: language) ?? AVSpeechSynthesisVoice(language: String(language.prefix(2)))
+        utterance.voice = Self.voice(id: voiceID, language: language)
         self.whenDone = whenDone
         synthesizer.speak(utterance)
+    }
+
+    /// Installed voices for a language, best quality first (novelty voices left out). Better
+    /// ("enhanced" / "premium") voices are downloaded in iOS Settings → Accessibility →
+    /// Spoken Content → Voices; the default one is the robotic "compact" voice.
+    static func voices(for language: String) -> [AVSpeechSynthesisVoice] {
+        let all = AVSpeechSynthesisVoice.speechVoices().filter { !$0.voiceTraits.contains(.isNoveltyVoice) }
+        var matching = all.filter { $0.language == language }
+        if matching.isEmpty { matching = all.filter { $0.language.hasPrefix(String(language.prefix(2))) } }
+        return matching.sorted { ($0.quality.rawValue, $0.name) > ($1.quality.rawValue, $1.name) }
+    }
+
+    static func voice(id: String, language: String) -> AVSpeechSynthesisVoice? {
+        if !id.isEmpty, let chosen = AVSpeechSynthesisVoice(identifier: id),
+           chosen.language.prefix(2) == language.prefix(2) {
+            return chosen
+        }
+        return voices(for: language).first ?? AVSpeechSynthesisVoice(language: language)
+    }
+
+    static func qualityLabel(_ voice: AVSpeechSynthesisVoice) -> String {
+        if voice.quality == .premium { return "premium" }
+        if voice.quality == .enhanced { return "améliorée" }
+        return "de base"
     }
 
     func stop() {

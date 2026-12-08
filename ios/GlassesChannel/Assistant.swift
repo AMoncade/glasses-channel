@@ -34,6 +34,7 @@ final class Assistant: ObservableObject {
     private var toSpeak: [String] = []
     private var permissionTries = 0
     private var audioRelease: Task<Void, Never>?
+    private var speechTurn = 0
     private var bag: Set<AnyCancellable> = []
 
     init(configureError: String?) {
@@ -62,7 +63,6 @@ final class Assistant: ObservableObject {
 
         channel.onMessage = { [weak self] message in self?.handle(message) }
         listener.onPartial = { [weak self] text in self?.partial = text }
-        AudioSession.configure()
         connect()
         applySource()
     }
@@ -134,7 +134,7 @@ final class Assistant: ObservableObject {
                 return
             }
             audioRelease?.cancel()
-            await AudioSession.activate()
+            await AudioSession.prepare(.listen)
             do {
                 partial = ""
                 try listener.start(locale: settings.language) { [weak self] text in self?.heard(text) }
@@ -262,16 +262,30 @@ final class Assistant: ObservableObject {
             return
         }
         phase = .speaking
-        AudioSession.turnOn()
-        speaker.say(text, language: settings.language) { [weak self] in
-            guard let self else { return }
-            self.phase = .idle
-            if !self.toSpeak.isEmpty {
-                self.speakQueued()
-            } else if listenAfter || (self.settings.continuousListening && self.pendingPermission == nil) {
-                self.startListening()
+        speechTurn += 1
+        let turn = speechTurn
+        Task {
+            await AudioSession.prepare(.speak)
+            // Interrupted (button pressed) or replaced while the audio was switching.
+            guard turn == speechTurn, phase == .speaking else { return }
+            speaker.say(text, language: settings.language, voiceID: settings.voiceID) { [weak self] in
+                guard let self else { return }
+                self.phase = .idle
+                if !self.toSpeak.isEmpty {
+                    self.speakQueued()
+                } else if listenAfter || (self.settings.continuousListening && self.pendingPermission == nil) {
+                    self.startListening()
+                }
             }
         }
+    }
+
+    /// The "Écouter" button in Settings.
+    func sampleVoice() {
+        guard phase == .idle else { return }
+        say(settings.language.hasPrefix("en")
+            ? "Hi, this is Claude. This is how I sound in your glasses."
+            : "Salut, c'est Claude. Voici ma voix dans tes lunettes.")
     }
 
     private func speakQueued() {

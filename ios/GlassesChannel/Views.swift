@@ -233,11 +233,22 @@ struct SettingsView: View {
                     Toggle("Joindre une photo à chaque question", isOn: $settings.sendPhoto)
                 }
 
-                Section("Voix") {
+                Section {
                     Picker("Langue", selection: $settings.language) {
                         ForEach(Settings.languages) { Text($0.name).tag($0.id) }
                     }
+                    Picker("Voix de Claude", selection: $settings.voiceID) {
+                        Text("Automatique (la meilleure)").tag("")
+                        ForEach(Speaker.voices(for: settings.language), id: \.identifier) { voice in
+                            Text("\(voice.name) (\(Speaker.qualityLabel(voice)))").tag(voice.identifier)
+                        }
+                    }
+                    Button("Écouter la voix") { assistant.sampleVoice() }
                     Toggle("Écoute continue après chaque réponse", isOn: $settings.continuousListening)
+                } header: {
+                    Text("Voix")
+                } footer: {
+                    Text("Pour une voix plus naturelle : Réglages de l'iPhone → Accessibilité → Contenu énoncé → Voix → Français (Canada), puis télécharge une voix « améliorée » ou « premium ». Elle apparaîtra ici.")
                 }
 
                 Section {
